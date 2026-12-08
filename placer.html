@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>T-shirt print placer</title>
 <style>
   :root { color-scheme: dark; }
@@ -35,7 +36,7 @@
   }
   .sideTab { width: 200px; background: #2a2f36; }
   .sideTab.on { background: #2f6fd0; }
-  .stage { position: relative; user-select: none; isolation: isolate; width: fit-content; max-width: 100%; box-shadow: 0 8px 40px rgba(0,0,0,.6); background: #222; }
+  .stage { position: relative; user-select: none; isolation: isolate; width: fit-content; max-width: 100%; box-shadow: 0 8px 40px rgba(0,0,0,.6); background: #222; touch-action: none; }
   .stage.active { box-shadow: 0 0 0 2px #5aa7ff, 0 8px 40px rgba(0,0,0,.6); }
   .shirtPic { display: block; width: auto; height: auto; max-width: 100%; max-height: 78vh; }
   .sideFlag {
@@ -46,7 +47,7 @@
   .stage.picking { cursor: crosshair; }
   .stage.picking .layer { pointer-events: none; }
 
-  .layer { position: absolute; cursor: grab; transform-origin: center center; }
+  .layer { position: absolute; cursor: grab; transform-origin: center center; touch-action: none; }
   .layer.drag { cursor: grabbing; }
   .layer.sel { outline: 1px dashed rgba(90,190,255,.95); }
   .layer.hidden { display: none; }
@@ -58,6 +59,7 @@
     border: 2px solid #fff;
     box-shadow: 0 0 0 1px rgba(0,0,0,.55);
     z-index: 999;
+    touch-action: none;
   }
   .grip.hidden { display: none; }
   #gRot    { width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; background: #46a6ff; cursor: alias; }
@@ -106,9 +108,90 @@
   .lrow.on .lname { color: #fff; }
   .lrow .lpick { flex: none; width: auto; background: transparent; color: #7c848d; padding: 2px 5px; font-size: 11px; }
   .empty { color: #7c848d; font-size: 12px; font-style: italic; padding: 6px 2px; }
+
+  #appNav { display: none; }
+
+  @media (pointer: coarse) {
+    .grip { width: 28px; height: 28px; margin: -14px 0 0 -14px; }
+    #gRot { width: 32px; height: 32px; margin: -16px 0 0 -16px; }
+  }
+
+  @media (max-width: 1100px) {
+    body {
+      flex-direction: column;
+      height: 100vh;
+      height: 100dvh;
+      overflow: hidden;
+    }
+    #appNav {
+      display: flex;
+      flex: none;
+      gap: 8px;
+      padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
+      background: #121418;
+      border-top: 1px solid #2c3036;
+    }
+    #appNav button {
+      width: auto;
+      flex: 1;
+      min-height: 44px;
+      background: #2a2f36;
+    }
+    #appNav button.on { background: #2f6fd0; }
+    #choices, #panel, #stageWrap {
+      width: 100%;
+      height: auto;
+      flex: 1 1 auto;
+      min-width: 0;
+      min-height: 0;
+      border: 0;
+      display: none;
+    }
+    body[data-pane="choices"] #choices,
+    body[data-pane="panel"] #panel { display: block; overflow-y: auto; overscroll-behavior: contain; }
+    body[data-pane="stage"] #stageWrap { display: flex; }
+    #choices, #panel { padding: 16px 16px 28px; }
+    #stageWrap {
+      flex-direction: row;
+      align-items: stretch;
+      gap: 12px;
+      padding: 12px;
+      overflow: hidden;
+    }
+    .sideCol { max-width: none; min-height: 0; }
+    .sideTab { width: 100%; min-height: 44px; }
+    .stage { max-height: 100%; margin-block: auto; }
+    .shirtPic { max-width: 100%; max-height: calc(100dvh - 156px - env(safe-area-inset-bottom)); }
+    input[type=number], input[type=file], input[type=text], select { font-size: 16px; }
+    .row { flex-wrap: wrap; }
+    .row > * { flex: 1 1 calc(50% - 8px); min-width: 0; }
+    .readout, .hint, .sub { overflow-wrap: anywhere; }
+  }
+
+  @media (max-width: 720px), (max-width: 1100px) and (max-height: 500px) {
+    body[data-pane="stage"] #stageWrap {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      grid-template-rows: auto minmax(0, 1fr);
+      align-content: stretch;
+    }
+    .sideCol { display: contents; }
+    #viewFront { grid-column: 1; grid-row: 1; }
+    #viewBack { grid-column: 2; grid-row: 1; }
+    #stage, #stageBack {
+      grid-column: 1 / -1;
+      grid-row: 2;
+      justify-self: center;
+      align-self: center;
+      min-width: 0;
+      max-width: 100%;
+    }
+    #stage:not(.active),
+    #stageBack:not(.active) { display: none; }
+  }
 </style>
 </head>
-<body>
+<body data-pane="stage">
 
 <aside id="choices">
   <h1>Shirt</h1>
@@ -161,7 +244,7 @@
 
 <div id="panel">
   <h1>Print placer</h1>
-  <div class="sub">The front and the back are both on screen. Click a side to edit it. Prints stay on the side where you placed them. Green grips change width and height separately, the yellow corner changes both, the blue dot rotates.</div>
+  <div class="sub">Click Front or Back to edit that side. Prints stay on the side where you placed them. Green grips change width and height separately, the yellow corner changes both, the blue dot rotates.</div>
 
   <fieldset>
     <legend>Add a layer</legend>
@@ -281,6 +364,12 @@
     <button class="danger" id="resetAll">Clear every layer</button>
   </fieldset>
 </div>
+
+<nav id="appNav" aria-label="Sections">
+  <button type="button" data-pane="choices" aria-pressed="false">Shirt</button>
+  <button type="button" data-pane="stage" class="on" aria-pressed="true">Preview</button>
+  <button type="button" data-pane="panel" aria-pressed="false">Print</button>
+</nav>
 
 <script src="files.js"></script>
 <script>
@@ -771,10 +860,10 @@ function placeSide(side, img, host) {
 }
 
 function layout() {
-  placeSide('front', shirt, stage);
-  placeSide('back', shirtBack, stageBack);
   stage.classList.toggle('active', view === 'front');
   stageBack.classList.toggle('active', view === 'back');
+  placeSide('front', shirt, stage);
+  placeSide('back', shirtBack, stageBack);
   const img = activeShirt();
   const sw = img.clientWidth, sh = img.clientHeight;
   if (sw) { placeGrips(sw, sh); readout(sw, sh); }
@@ -1295,6 +1384,23 @@ resetAll.onclick = () => {
   saveNote.textContent = '';
   saveNote.className = 'hint';
 };
+
+// ---- narrow screens: one section at a time ----------------------------
+const appNav = $('appNav');
+function setPane(pane) {
+  document.body.dataset.pane = pane;
+  for (const b of appNav.children) {
+    const on = b.dataset.pane === pane;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  }
+  layout();
+}
+appNav.addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b || !b.dataset.pane) return;
+  setPane(b.dataset.pane);
+});
 
 // ---- boot -----------------------------------------------------------------
 shirt.addEventListener('load', layout);
