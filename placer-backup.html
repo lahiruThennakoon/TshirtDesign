@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>T-shirt print placer</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font: 14px/1.5 "Segoe UI", system-ui, sans-serif;
+    background: #15171a;
+    color: #e8e8e8;
+    display: flex;
+    min-height: 100vh;
+  }
+  #stageWrap {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    overflow: auto;
+  }
+  #stage { position: relative; user-select: none; box-shadow: 0 8px 40px rgba(0,0,0,.6); background: #222; }
+  #shirt { display: block; max-height: 88vh; }
+
+  .layer { position: absolute; cursor: grab; transform-origin: center center; }
+  .layer.drag { cursor: grabbing; }
+  .layer.sel { outline: 1px dashed rgba(90,190,255,.95); }
+  .layer.hidden { display: none; }
+
+  .grip {
+    position: absolute;
+    width: 14px; height: 14px;
+    margin: -7px 0 0 -7px;
+    border: 2px solid #fff;
+    box-shadow: 0 0 0 1px rgba(0,0,0,.55);
+    z-index: 6;
+  }
+  .grip.hidden { display: none; }
+  #gRot    { width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; background: #46a6ff; cursor: alias; }
+  #gCorner { background: #ffc94a; cursor: nwse-resize; }
+  #gRight  { background: #6fd08a; cursor: ew-resize; }
+  #gBottom { background: #6fd08a; cursor: ns-resize; }
+
+  #panel { width: 330px; flex: none; padding: 20px; background: #1d2024; border-left: 1px solid #2c3036; overflow-y: auto; }
+  h1 { font-size: 15px; margin: 0 0 4px; }
+  .sub { color: #8b939c; font-size: 12px; margin-bottom: 16px; }
+  fieldset { border: 1px solid #2c3036; border-radius: 6px; margin: 0 0 16px; padding: 12px; }
+  fieldset.active { border-color: #3d6f9e; background: #1b2229; }
+  legend { color: #9aa3ad; font-size: 11px; text-transform: uppercase; letter-spacing: .8px; padding: 0 5px; }
+  label { display: block; margin-bottom: 9px; font-size: 12px; color: #b9c0c7; }
+  input[type=range] { width: 100%; }
+  input[type=number], input[type=file], select {
+    width: 100%; background: #14161a; border: 1px solid #343a42; color: #e8e8e8;
+    border-radius: 4px; padding: 6px 8px; font: inherit;
+  }
+  .row { display: flex; gap: 8px; margin-bottom: 9px; }
+  .row > * { flex: 1; }
+  button { width: 100%; background: #2f6fd0; border: 0; color: #fff; padding: 9px; border-radius: 5px; font: inherit; cursor: pointer; }
+  button.ghost { background: #2a2f36; }
+  button:hover { filter: brightness(1.12); }
+  .readout { background: #101216; border: 1px solid #2c3036; border-radius: 5px; padding: 9px 11px; font-family: Consolas, monospace; font-size: 12px; line-height: 1.75; }
+  .readout b { color: #6fd08a; font-weight: 600; }
+  .hint { color: #7c848d; font-size: 11px; margin: 6px 0 10px; }
+  .tabs { display: flex; gap: 6px; margin-bottom: 14px; }
+  .tabs button { background: #2a2f36; }
+  .tabs button.on { background: #2f6fd0; }
+</style>
+</head>
+<body>
+
+<div id="stageWrap">
+  <div id="stage">
+    <img id="shirt" src="shirt-black-acid-wash.jpg" alt="shirt">
+    <img id="art"  class="layer" src="artwork-panel.png" alt="chest artwork">
+    <img id="flag" class="layer" src="flag-srilanka.png" alt="sleeve badge">
+    <div id="gRot"    class="grip" title="Drag to rotate"></div>
+    <div id="gCorner" class="grip" title="Drag to resize both"></div>
+    <div id="gRight"  class="grip" title="Drag to change width"></div>
+    <div id="gBottom" class="grip" title="Drag to change height"></div>
+  </div>
+</div>
+
+<div id="panel">
+  <h1>Print placer</h1>
+  <div class="sub">Pick a layer, then drag it to move. Green grips change width and height separately, the yellow corner changes both, the blue dot rotates.</div>
+
+  <div class="tabs">
+    <button id="tabArt" class="on">Chest artwork</button>
+    <button id="tabFlag">Sleeve badge</button>
+  </div>
+
+  <fieldset id="fsSize" class="active">
+    <legend>Size and angle &mdash; <span id="selName">chest artwork</span></legend>
+    <label>Width: <span id="wOut">34</span>% of shirt width
+      <input type="range" id="wRange" min="1" max="100" value="34" step="0.25">
+    </label>
+    <label>Height: <span id="hOut">40</span>% of shirt height
+      <input type="range" id="hRange" min="1" max="100" value="40" step="0.25">
+    </label>
+    <label><input type="checkbox" id="lockAspect" checked style="width:auto"> Keep the original proportions</label>
+    <button class="ghost" id="fitNatural">Reset to original proportions</button>
+    <label style="margin-top:12px">Rotation
+      <input type="range" id="rRange" min="-180" max="180" value="0" step="1">
+    </label>
+    <div class="row">
+      <input type="number" id="rNum" value="0" min="-180" max="180" step="1">
+      <button class="ghost" id="rM15">&minus;15&deg;</button>
+      <button class="ghost" id="rP15">+15&deg;</button>
+      <button class="ghost" id="r0">0&deg;</button>
+    </div>
+    <label><input type="checkbox" id="flipX" style="width:auto"> Mirror this layer</label>
+    <div class="readout">
+      width <b id="oW">&mdash;</b><br>
+      height <b id="oH">&mdash;</b><br>
+      top below collar <b id="oTop">&mdash;</b><br>
+      clear above hem <b id="oBot">&mdash;</b><br>
+      nearest sheet <b id="oSheet">&mdash;</b>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Chest artwork</legend>
+    <label>Version
+      <select id="artPick">
+        <option value="artwork-panel.png">Full panel, navy background</option>
+        <option value="artwork-knockout.png">Knockout, gold only</option>
+      </select>
+    </label>
+    <label>Load your own artwork
+      <input type="file" id="artFile" accept="image/*">
+    </label>
+  </fieldset>
+
+  <fieldset>
+    <legend>Sleeve badge</legend>
+    <label><input type="checkbox" id="flagOn" checked style="width:auto"> Show the badge</label>
+    <div class="row">
+      <button class="ghost" id="toLeft">Left sleeve</button>
+      <button class="ghost" id="toRight">Right sleeve</button>
+    </div>
+    <div class="hint">Left sleeve means the wearer's left, which appears on the right of this photo.</div>
+    <label>Load your own badge
+      <input type="file" id="flagFile" accept="image/*">
+    </label>
+  </fieldset>
+
+  <fieldset>
+    <legend>Shirt</legend>
+    <label>Colour
+      <select id="shirtColour">
+        <option value="white">White</option>
+        <option value="royal">Royal blue</option>
+        <option value="navy">Dark blue</option>
+        <option value="black" selected>Black</option>
+      </select>
+    </label>
+    <label>Fabric
+      <select id="shirtFabric">
+        <option value="solid">Normal, solid dye</option>
+        <option value="acid" selected>Acid washed</option>
+      </select>
+    </label>
+    <div class="hint">All eight blanks share the same framing, so calibration carries over.</div>
+    <label>Blend prints into fabric: <span id="blendVal">25</span>%
+      <input type="range" id="blend" min="0" max="70" value="25">
+    </label>
+    <label>Or load your own shirt photo
+      <input type="file" id="shirtFile" accept="image/*">
+    </label>
+  </fieldset>
+
+  <fieldset>
+    <legend>Real measurements</legend>
+    <div class="hint">Measure the actual garment, then click the collar seam and the hem on the image, so the centimetres are yours.</div>
+    <label>Garment length, collar seam to hem (cm)
+      <input type="number" id="realLen" value="72" min="30" max="120" step="0.5">
+    </label>
+    <div class="row">
+      <button class="ghost" id="setCollar">Set collar</button>
+      <button class="ghost" id="setHem">Set hem</button>
+    </div>
+    <div class="hint" id="calState">Not calibrated.</div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Output</legend>
+    <label><input type="checkbox" id="outline" checked style="width:auto"> Show guides</label>
+    <button id="save">Download this mockup</button>
+    <div style="height:8px"></div>
+    <button class="ghost" id="reset">Reset everything</button>
+  </fieldset>
+</div>
+
+<script>
+const stage = document.getElementById('stage');
+const shirt = document.getElementById('shirt');
+const artEl = document.getElementById('art');
+const flagEl = document.getElementById('flag');
+const grips = { rot: gRot, corner: gCorner, right: gRight, bottom: gBottom };
+
+const DEF = {
+  art:  { x: 0.50, y: 0.40, w: 0.34, h: null, rot: 0, flip: false, lock: true },
+  flag: { x: 0.80, y: 0.30, w: 0.09, h: null, rot: 0, flip: false, lock: true }
+};
+const L = {
+  art:  Object.assign({ el: artEl },  DEF.art),
+  flag: Object.assign({ el: flagEl }, DEF.flag)
+};
+let sel = 'art';
+let calib = { collarY: null, hemY: null };
+
+// height expressed as a fraction of shirt height; null means derive from the image
+function naturalH(k, sw, sh) {
+  const l = L[k];
+  if (!l.el.naturalWidth) return 0.3;
+  return (sw * l.w * (l.el.naturalHeight / l.el.naturalWidth)) / sh;
+}
+
+function layout() {
+  const sw = shirt.clientWidth, sh = shirt.clientHeight;
+  if (!sw) return;
+  for (const k of ['art', 'flag']) {
+    const l = L[k];
+    if (!l.el.naturalWidth) continue;
+    if (l.h === null || l.lock) l.h = naturalH(k, sw, sh);
+    const w = sw * l.w, h = sh * l.h;
+    l.el.style.width = w + 'px';
+    l.el.style.height = h + 'px';
+    l.el.style.left = (l.x * sw - w / 2) + 'px';
+    l.el.style.top  = (l.y * sh - h / 2) + 'px';
+    l.el.style.transform = 'rotate(' + l.rot + 'deg)' + (l.flip ? ' scaleX(-1)' : '');
+    l.el.style.opacity = (1 - blend.value / 240).toFixed(3);
+    l.el.classList.toggle('sel', outline.checked && k === sel);
+  }
+  placeGrips(sw, sh);
+  readout(sw, sh);
+}
+
+function placeGrips(sw, sh) {
+  const l = L[sel];
+  const show = outline.checked && !(sel === 'flag' && !flagOn.checked);
+  for (const g of Object.values(grips)) g.classList.toggle('hidden', !show);
+  if (!show) return;
+  const cx = l.x * sw, cy = l.y * sh;
+  const w = sw * l.w, h = sh * l.h;
+  const rad = l.rot * Math.PI / 180, cos = Math.cos(rad), sin = Math.sin(rad);
+  const put = (g, ox, oy) => {
+    g.style.left = (cx + ox * cos - oy * sin) + 'px';
+    g.style.top  = (cy + ox * sin + oy * cos) + 'px';
+  };
+  put(grips.rot,    0,     -(h / 2 + 26));
+  put(grips.corner, w / 2,  h / 2);
+  put(grips.right,  w / 2,  0);
+  put(grips.bottom, 0,      h / 2);
+}
+
+function readout(sw, sh) {
+  const l = L[sel];
+  const w = sw * l.w, h = sh * l.h;
+  const top = l.y * sh - h / 2, bot = l.y * sh + h / 2;
+  wRange.value = (l.w * 100).toFixed(2); wOut.textContent = (l.w * 100).toFixed(1);
+  hRange.value = (l.h * 100).toFixed(2); hOut.textContent = (l.h * 100).toFixed(1);
+  rRange.value = l.rot; rNum.value = l.rot;
+  lockAspect.checked = l.lock; flipX.checked = l.flip;
+  selName.textContent = sel === 'art' ? 'chest artwork' : 'sleeve badge';
+
+  if (calib.collarY === null || calib.hemY === null) {
+    oW.textContent = Math.round(w) + ' px';
+    oH.textContent = Math.round(h) + ' px';
+    oTop.textContent = Math.round(top) + ' px';
+    oBot.textContent = Math.round(sh - bot) + ' px';
+    oSheet.textContent = 'calibrate first';
+    return;
+  }
+  const cm = parseFloat(realLen.value) / Math.abs(calib.hemY - calib.collarY);
+  const wCm = w * cm, hCm = h * cm;
+  oW.textContent = wCm.toFixed(1) + ' cm';
+  oH.textContent = hCm.toFixed(1) + ' cm';
+  oTop.textContent = ((top - calib.collarY) * cm).toFixed(1) + ' cm';
+  oBot.textContent = ((calib.hemY - bot) * cm).toFixed(1) + ' cm';
+  const sheets = [['A6',10.5,14.8],['A5',14.8,21],['A4',21,29.7],['A3',29.7,42],['A2',42,59.4]];
+  const fit = sheets.find(s => wCm <= s[1] + 0.5 && hCm <= s[2] + 0.5);
+  oSheet.textContent = fit ? fit[0] + ' fits' : 'larger than A2';
+}
+
+function select(k) {
+  sel = k;
+  tabArt.classList.toggle('on', k === 'art');
+  tabFlag.classList.toggle('on', k === 'flag');
+  layout();
+}
+tabArt.onclick = () => select('art');
+tabFlag.onclick = () => select('flag');
+
+// move a layer by dragging it
+for (const k of ['art', 'flag']) {
+  const l = L[k];
+  let on = false, gx = 0, gy = 0;
+  l.el.addEventListener('pointerdown', e => {
+    select(k);
+    on = true; l.el.classList.add('drag'); l.el.setPointerCapture(e.pointerId);
+    const r = l.el.getBoundingClientRect();
+    gx = e.clientX - (r.left + r.width / 2);
+    gy = e.clientY - (r.top + r.height / 2);
+  });
+  l.el.addEventListener('pointermove', e => {
+    if (!on) return;
+    const s = shirt.getBoundingClientRect();
+    l.x = (e.clientX - gx - s.left) / s.width;
+    l.y = (e.clientY - gy - s.top) / s.height;
+    layout();
+  });
+  l.el.addEventListener('pointerup', () => { on = false; l.el.classList.remove('drag'); });
+  l.el.addEventListener('wheel', e => {
+    e.preventDefault(); e.stopPropagation();
+    select(k);
+    if (e.shiftKey) setRot(l.rot + (e.deltaY < 0 ? 2 : -2));
+    else { const f = e.deltaY < 0 ? 1.05 : 0.952; setW(l.w * f); if (!l.lock) setH(l.h * f); }
+  }, { passive: false });
+}
+
+function clamp(v, lo, hi) { return Math.min(hi, Math.max(lo, v)); }
+function setW(v) {
+  const l = L[sel], sw = shirt.clientWidth, sh = shirt.clientHeight;
+  const before = l.w;
+  l.w = clamp(v, 0.01, 1);
+  if (l.lock && before > 0) l.h = naturalH(sel, sw, sh);
+  layout();
+}
+function setH(v) { L[sel].h = clamp(v, 0.01, 1); layout(); }
+function setRot(d) {
+  while (d > 180) d -= 360;
+  while (d < -180) d += 360;
+  L[sel].rot = Math.round(d);
+  layout();
+}
+
+// grips: convert the pointer into the layer's own unrotated frame
+function gripDrag(g, mode) {
+  let on = false;
+  g.addEventListener('pointerdown', e => { on = true; g.setPointerCapture(e.pointerId); e.stopPropagation(); e.preventDefault(); });
+  g.addEventListener('pointermove', e => {
+    if (!on) return;
+    const l = L[sel], s = shirt.getBoundingClientRect();
+    const cx = s.left + l.x * s.width, cy = s.top + l.y * s.height;
+    const dx = e.clientX - cx, dy = e.clientY - cy;
+    if (mode === 'rot') {
+      let deg = Math.atan2(dy, dx) * 180 / Math.PI + 90;
+      if (e.shiftKey) deg = Math.round(deg / 15) * 15;
+      setRot(deg);
+      return;
+    }
+    const rad = -l.rot * Math.PI / 180;
+    const lx = dx * Math.cos(rad) - dy * Math.sin(rad);
+    const ly = dx * Math.sin(rad) + dy * Math.cos(rad);
+    if (mode === 'right')  setW(Math.abs(lx) * 2 / s.width);
+    if (mode === 'bottom') setH(Math.abs(ly) * 2 / s.height);
+    if (mode === 'corner') {
+      if (l.lock) setW(Math.abs(lx) * 2 / s.width);
+      else { l.w = clamp(Math.abs(lx) * 2 / s.width, 0.01, 1); setH(Math.abs(ly) * 2 / s.height); }
+    }
+  });
+  g.addEventListener('pointerup', () => { on = false; });
+}
+gripDrag(grips.rot, 'rot');
+gripDrag(grips.corner, 'corner');
+gripDrag(grips.right, 'right');
+gripDrag(grips.bottom, 'bottom');
+
+wRange.addEventListener('input', () => setW(wRange.value / 100));
+hRange.addEventListener('input', () => { L[sel].lock = false; lockAspect.checked = false; setH(hRange.value / 100); });
+rRange.addEventListener('input', () => setRot(+rRange.value));
+rNum.addEventListener('input', () => { if (rNum.value !== '') setRot(+rNum.value); });
+rM15.onclick = () => setRot(L[sel].rot - 15);
+rP15.onclick = () => setRot(L[sel].rot + 15);
+r0.onclick   = () => setRot(0);
+lockAspect.addEventListener('change', () => { L[sel].lock = lockAspect.checked; layout(); });
+flipX.addEventListener('change', () => { L[sel].flip = flipX.checked; layout(); });
+fitNatural.onclick = () => { L[sel].lock = true; lockAspect.checked = true; layout(); };
+
+// keyboard
+window.addEventListener('keydown', e => {
+  if (/INPUT|SELECT/.test(e.target.tagName)) return;
+  const l = L[sel], step = e.shiftKey ? 0.02 : 0.003;
+  if (e.key === 'ArrowUp')    { l.y -= step; layout(); e.preventDefault(); }
+  if (e.key === 'ArrowDown')  { l.y += step; layout(); e.preventDefault(); }
+  if (e.key === 'ArrowLeft')  { l.x -= step; layout(); e.preventDefault(); }
+  if (e.key === 'ArrowRight') { l.x += step; layout(); e.preventDefault(); }
+  if (e.key === '[') { setRot(l.rot - (e.shiftKey ? 15 : 1)); e.preventDefault(); }
+  if (e.key === ']') { setRot(l.rot + (e.shiftKey ? 15 : 1)); e.preventDefault(); }
+  if (e.key === 'Tab') { select(sel === 'art' ? 'flag' : 'art'); e.preventDefault(); }
+});
+
+// sources
+artPick.addEventListener('change', () => { artEl.src = artPick.value; });
+artFile.addEventListener('change', e => { const f = e.target.files[0]; if (f) artEl.src = URL.createObjectURL(f); });
+flagFile.addEventListener('change', e => { const f = e.target.files[0]; if (f) flagEl.src = URL.createObjectURL(f); });
+flagOn.addEventListener('change', () => { flagEl.classList.toggle('hidden', !flagOn.checked); layout(); });
+toLeft.onclick  = () => { L.flag.x = 0.80; L.flag.y = 0.30; select('flag'); };
+toRight.onclick = () => { L.flag.x = 0.20; L.flag.y = 0.30; select('flag'); };
+
+const BLANKS = {
+  'white-solid': 'shirt-white-solid.jpg', 'white-acid': 'shirt-white-acid.jpg',
+  'royal-solid': 'shirt-royal-solid.jpg', 'royal-acid': 'shirt-royal-acid.jpg',
+  'navy-solid': 'shirt-navy-solid.jpg', 'navy-acid': 'shirt-navy-acid.jpg',
+  'black-solid': 'shirt-black-solid.jpg', 'black-acid': 'shirt-black-acid-wash.jpg'
+};
+const applyBlank = () => { shirt.src = BLANKS[shirtColour.value + '-' + shirtFabric.value]; };
+shirtColour.addEventListener('change', applyBlank);
+shirtFabric.addEventListener('change', applyBlank);
+shirtFile.addEventListener('change', e => {
+  const f = e.target.files[0];
+  if (f) { calib = { collarY: null, hemY: null }; calState.textContent = 'New shirt loaded. Calibrate again.'; shirt.src = URL.createObjectURL(f); }
+});
+blend.addEventListener('input', () => { blendVal.textContent = blend.value; layout(); });
+outline.addEventListener('change', layout);
+realLen.addEventListener('input', layout);
+
+// calibration
+let picking = null;
+setCollar.onclick = () => { picking = 'collar'; calState.textContent = 'Click the collar seam on the image.'; };
+setHem.onclick    = () => { picking = 'hem';    calState.textContent = 'Click the bottom hem on the image.'; };
+stage.addEventListener('click', e => {
+  if (!picking) return;
+  const s = shirt.getBoundingClientRect();
+  if (picking === 'collar') calib.collarY = e.clientY - s.top; else calib.hemY = e.clientY - s.top;
+  picking = null;
+  calState.textContent = (calib.collarY !== null ? 'collar set. ' : 'collar missing. ')
+                       + (calib.hemY !== null ? 'hem set.' : 'hem missing.');
+  layout();
+});
+
+reset.onclick = () => {
+  Object.assign(L.art, DEF.art);
+  Object.assign(L.flag, DEF.flag);
+  L.art.h = null; L.flag.h = null;
+  select('art');
+};
+
+save.onclick = () => {
+  const c = document.createElement('canvas');
+  c.width = shirt.naturalWidth; c.height = shirt.naturalHeight;
+  const g = c.getContext('2d');
+  g.drawImage(shirt, 0, 0);
+  const k = shirt.naturalWidth / shirt.clientWidth;
+  for (const key of ['art', 'flag']) {
+    const l = L[key];
+    if (key === 'flag' && !flagOn.checked) continue;
+    const w = parseFloat(l.el.style.width) * k, h = parseFloat(l.el.style.height) * k;
+    const cx = parseFloat(l.el.style.left) * k + w / 2;
+    const cy = parseFloat(l.el.style.top) * k + h / 2;
+    g.save();
+    g.globalAlpha = parseFloat(l.el.style.opacity || 1);
+    g.translate(cx, cy);
+    g.rotate(l.rot * Math.PI / 180);
+    if (l.flip) g.scale(-1, 1);
+    g.drawImage(l.el, -w / 2, -h / 2, w, h);
+    g.restore();
+  }
+  const a = document.createElement('a');
+  a.download = 'tshirt-mockup.png';
+  a.href = c.toDataURL('image/png');
+  a.click();
+};
+
+artEl.addEventListener('load',  () => { L.art.h = null; layout(); });
+flagEl.addEventListener('load', () => { L.flag.h = null; layout(); });
+shirt.addEventListener('load', layout);
+window.addEventListener('resize', layout);
+layout();
+</script>
+</body>
+</html>

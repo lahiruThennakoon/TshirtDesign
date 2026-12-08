@@ -1,0 +1,1315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>T-shirt print placer</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font: 14px/1.5 "Segoe UI", system-ui, sans-serif;
+    background: #15171a;
+    color: #e8e8e8;
+    display: flex;
+    min-height: 100vh;
+  }
+  #stageWrap {
+    flex: 1;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    gap: 24px;
+    padding: 24px;
+    overflow: auto;
+  }
+  .sideCol {
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: 640px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+  }
+  .sideTab { width: 200px; background: #2a2f36; }
+  .sideTab.on { background: #2f6fd0; }
+  .stage { position: relative; user-select: none; isolation: isolate; width: fit-content; max-width: 100%; box-shadow: 0 8px 40px rgba(0,0,0,.6); background: #222; }
+  .stage.active { box-shadow: 0 0 0 2px #5aa7ff, 0 8px 40px rgba(0,0,0,.6); }
+  .shirtPic { display: block; width: auto; height: auto; max-width: 100%; max-height: 78vh; }
+  .sideFlag {
+    position: absolute; top: 10px; left: 10px; z-index: 5;
+    background: rgba(0,0,0,.55); color: #fff; font-size: 11px; letter-spacing: .14em;
+    text-transform: uppercase; padding: 4px 8px; border-radius: 4px; pointer-events: none;
+  }
+  .stage.picking { cursor: crosshair; }
+  .stage.picking .layer { pointer-events: none; }
+
+  .layer { position: absolute; cursor: grab; transform-origin: center center; }
+  .layer.drag { cursor: grabbing; }
+  .layer.sel { outline: 1px dashed rgba(90,190,255,.95); }
+  .layer.hidden { display: none; }
+
+  .grip {
+    position: absolute;
+    width: 14px; height: 14px;
+    margin: -7px 0 0 -7px;
+    border: 2px solid #fff;
+    box-shadow: 0 0 0 1px rgba(0,0,0,.55);
+    z-index: 999;
+  }
+  .grip.hidden { display: none; }
+  #gRot    { width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; background: #46a6ff; cursor: alias; }
+  #gCorner { background: #ffc94a; cursor: nwse-resize; }
+  #gRight  { background: #6fd08a; cursor: ew-resize; }
+  #gBottom { background: #6fd08a; cursor: ns-resize; }
+
+  #choices, #panel {
+    width: 320px; flex: none; height: 100vh; padding: 20px;
+    background: #1d2024; overflow-y: auto;
+  }
+  #choices { width: 280px; border-right: 1px solid #2c3036; }
+  #panel { border-left: 1px solid #2c3036; }
+  h1 { font-size: 15px; margin: 0 0 4px; }
+  .sub { color: #8b939c; font-size: 12px; margin-bottom: 16px; }
+  fieldset { border: 1px solid #2c3036; border-radius: 6px; margin: 0 0 16px; padding: 12px; }
+  fieldset.active { border-color: #3d6f9e; background: #1b2229; }
+  fieldset.dim { opacity: .45; pointer-events: none; }
+  legend { color: #9aa3ad; font-size: 11px; text-transform: uppercase; letter-spacing: .8px; padding: 0 5px; }
+  label { display: block; margin-bottom: 9px; font-size: 12px; color: #b9c0c7; }
+  input[type=range] { width: 100%; }
+  input[type=number], input[type=file], input[type=text], select {
+    width: 100%; background: #14161a; border: 1px solid #343a42; color: #e8e8e8;
+    border-radius: 4px; padding: 6px 8px; font: inherit;
+  }
+  .row { display: flex; gap: 8px; margin-bottom: 9px; }
+  .row > * { flex: 1; }
+  button { width: 100%; background: #2f6fd0; border: 0; color: #fff; padding: 9px; border-radius: 5px; font: inherit; cursor: pointer; }
+  button.ghost { background: #2a2f36; }
+  button:hover { filter: brightness(1.12); }
+  button.danger { background: #8e3b3b; }
+  .readout { background: #101216; border: 1px solid #2c3036; border-radius: 5px; padding: 9px 11px; font-family: Consolas, monospace; font-size: 12px; line-height: 1.75; }
+  .readout b { color: #6fd08a; font-weight: 600; }
+  .hint { color: #7c848d; font-size: 11px; margin: 6px 0 10px; }
+  .warn { color: #e8b86a; }
+
+  #layerList { margin-bottom: 10px; }
+  .lrow {
+    display: flex; align-items: center; gap: 7px;
+    padding: 4px 6px; margin-bottom: 4px;
+    background: #14161a; border: 1px solid #2c3036; border-radius: 4px;
+  }
+  .lrow.on { border-color: #3d6f9e; background: #1b2229; }
+  .lrow input[type=checkbox] { width: auto; flex: none; margin: 0; }
+  .lrow .lname { flex: 1; min-width: 0; border: 0; background: transparent; padding: 3px 4px; font-size: 12px; }
+  .lrow.on .lname { color: #fff; }
+  .lrow .lpick { flex: none; width: auto; background: transparent; color: #7c848d; padding: 2px 5px; font-size: 11px; }
+  .empty { color: #7c848d; font-size: 12px; font-style: italic; padding: 6px 2px; }
+</style>
+</head>
+<body>
+
+<aside id="choices">
+  <h1>Shirt</h1>
+  <div class="sub">Colour, fit, fabric, and the print size for the layer you have selected.</div>
+
+  <fieldset>
+    <legend>Blank</legend>
+    <label>Colour
+      <select id="shirtColour"></select>
+    </label>
+    <label>Type
+      <select id="shirtFit"></select>
+    </label>
+    <div class="hint">Oversize is the wide, boxy cut. Regular fit is narrower through the body and sleeves.</div>
+    <label>Fabric
+      <select id="shirtFabric"></select>
+    </label>
+    <div class="hint" id="blankNote">All blanks share the same framing, so calibration carries over.</div>
+  </fieldset>
+
+  <fieldset id="fsPrint" class="dim">
+    <legend>Print size</legend>
+    <label>Area
+      <select id="printSize"></select>
+    </label>
+    <div class="hint" id="printSizeNote">Choose a front or back print area, or set the size with the sliders.</div>
+  </fieldset>
+</aside>
+
+<div id="stageWrap">
+  <div class="sideCol">
+    <button type="button" id="viewFront" class="sideTab on">Front</button>
+    <div id="stage" class="stage active">
+      <img id="shirt" class="shirtPic" src="shirt-black-acid-wash.jpg" alt="Front of the shirt">
+      <div class="sideFlag">Front</div>
+      <div id="gRot"    class="grip hidden" title="Drag to rotate"></div>
+      <div id="gCorner" class="grip hidden" title="Drag to resize both"></div>
+      <div id="gRight"  class="grip hidden" title="Drag to change width"></div>
+      <div id="gBottom" class="grip hidden" title="Drag to change height"></div>
+    </div>
+  </div>
+  <div class="sideCol">
+    <button type="button" id="viewBack" class="sideTab">Back</button>
+    <div id="stageBack" class="stage">
+      <img id="shirtBack" class="shirtPic" alt="Back of the shirt">
+      <div class="sideFlag">Back</div>
+    </div>
+  </div>
+</div>
+
+<div id="panel">
+  <h1>Print placer</h1>
+  <div class="sub">The front and the back are both on screen. Click a side to edit it. Prints stay on the side where you placed them. Green grips change width and height separately, the yellow corner changes both, the blue dot rotates.</div>
+
+  <fieldset>
+    <legend>Add a layer</legend>
+    <label>Upload your own images (PNG with transparency works best, several at once is fine)
+      <input type="file" id="addFiles" accept="image/*" multiple>
+    </label>
+    <label>Or start from an example
+      <select id="libPick"></select>
+    </label>
+    <button class="ghost" id="libAdd">Add this example as a new layer</button>
+  </fieldset>
+
+  <fieldset>
+    <legend>Layers</legend>
+    <div class="hint" id="layerHint">Prints on the front. The other side keeps its own prints. Top of this list is the front-most layer.</div>
+    <div id="layerList"></div>
+    <div class="row">
+      <button class="ghost" id="layerFwd">Bring forward</button>
+      <button class="ghost" id="layerBack">Send back</button>
+    </div>
+    <div class="row">
+      <button class="ghost" id="layerDup">Duplicate</button>
+      <button class="danger" id="layerDel">Delete</button>
+    </div>
+  </fieldset>
+
+  <fieldset id="fsSize" class="active dim">
+    <legend>Size and angle &mdash; <span id="selName">nothing selected</span></legend>
+    <label>Width: <span id="wOut">&mdash;</span>% of shirt width
+      <input type="range" id="wRange" min="1" max="100" value="28" step="0.25">
+    </label>
+    <label>Height: <span id="hOut">&mdash;</span>% of shirt height
+      <input type="range" id="hRange" min="1" max="100" value="28" step="0.25">
+    </label>
+    <label><input type="checkbox" id="lockAspect" checked style="width:auto"> Keep the original proportions</label>
+    <button class="ghost" id="fitNatural">Reset to original proportions</button>
+    <label style="margin-top:12px">Rotation
+      <input type="range" id="rRange" min="-180" max="180" value="0" step="1">
+    </label>
+    <div class="row">
+      <input type="number" id="rNum" value="0" min="-180" max="180" step="1">
+      <button class="ghost" id="rM15">&minus;15&deg;</button>
+      <button class="ghost" id="rP15">+15&deg;</button>
+      <button class="ghost" id="r0">0&deg;</button>
+    </div>
+    <label><input type="checkbox" id="flipX" style="width:auto"> Mirror this layer</label>
+    <label>Opacity: <span id="opOut">100</span>%
+      <input type="range" id="opRange" min="5" max="100" value="100" step="1">
+    </label>
+    <label>Blend into the fabric
+      <select id="blendMode">
+        <option value="normal">Normal, sits on top</option>
+        <option value="multiply">Multiply, soaks into dark fabric</option>
+        <option value="screen">Screen, glows on dark fabric</option>
+        <option value="overlay">Overlay, follows the fabric texture</option>
+      </select>
+    </label>
+    <div class="row">
+      <button class="ghost" id="toLeft">Left sleeve</button>
+      <button class="ghost" id="toChest">Chest</button>
+      <button class="ghost" id="toRight">Right sleeve</button>
+    </div>
+    <div class="hint" id="placeHint">Left sleeve means the wearer's left, which appears on the right of the front.</div>
+    <div class="readout">
+      width <b id="oW">&mdash;</b><br>
+      height <b id="oH">&mdash;</b><br>
+      top below collar <b id="oTop">&mdash;</b><br>
+      clear above hem <b id="oBot">&mdash;</b><br>
+      nearest sheet <b id="oSheet">&mdash;</b>
+    </div>
+    <div style="height:8px"></div>
+    <button class="ghost" id="resetLayer">Reset this layer</button>
+  </fieldset>
+
+  <fieldset>
+    <legend>Your photos</legend>
+    <label>Load your own front photo
+      <input type="file" id="shirtFile" accept="image/*">
+    </label>
+    <label>And a back photo, if you have one
+      <input type="file" id="backFile" accept="image/*">
+    </label>
+  </fieldset>
+
+  <fieldset>
+    <legend>Real measurements</legend>
+    <div class="hint">Measure the actual garment, then click the collar seam and the hem on the image, so the centimetres are yours. Nothing here is guessed.</div>
+    <label>Garment length, collar seam to hem (cm)
+      <input type="number" id="realLen" value="72" min="30" max="120" step="0.5">
+    </label>
+    <div class="row">
+      <button class="ghost" id="setCollar">Set collar</button>
+      <button class="ghost" id="setHem">Set hem</button>
+    </div>
+    <div class="hint" id="calState">Not calibrated.</div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Output</legend>
+    <label><input type="checkbox" id="outline" checked style="width:auto"> Show guides</label>
+    <div class="row">
+      <button id="saveFront">Front</button>
+      <button id="saveBack">Back</button>
+    </div>
+    <button id="saveBoth">Front and back, one frame</button>
+    <div class="hint" id="saveNote">Downloads the side you choose. The combined file places the front and the back next to each other.</div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Your design</legend>
+    <div class="row">
+      <button class="ghost" id="designSave">Save</button>
+      <button class="ghost" id="designLoad">Restore</button>
+      <button class="ghost" id="designClear">Forget</button>
+    </div>
+    <div class="hint" id="designNote">Saved in this browser only.</div>
+    <button class="danger" id="resetAll">Clear every layer</button>
+  </fieldset>
+</div>
+
+<script src="files.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+
+// A photo opened straight from disk taints the export canvas, and the browser
+// then refuses the download. On a file:// page, use the packed copy instead.
+function mediaSrc(src) {
+  if (!src || /^(data:|blob:|https?:)/i.test(src)) return src;
+  const name = String(src).split(/[/\\]/).pop().split('?')[0];
+  if (location.protocol === 'file:' && typeof FILE_DATA !== 'undefined' && FILE_DATA[name]) return FILE_DATA[name];
+  return src;
+}
+
+/* ------------------------------------------------------------------
+   SHIRT COLOURS
+   Each colour has an oversize cut and a regular fit, and each of those
+   has a front and a back for solid dye and acid wash. Photos are 864 x 1152
+   with the collar and hem in the same place, so calibration carries over.
+   ------------------------------------------------------------------ */
+const FITS = [
+  { id: 'oversize', label: 'Oversize' },
+  { id: 'regular', label: 'Regular fit' }
+];
+const START_FIT = 'oversize';
+
+const COLOURS = [
+  { id: 'white', label: 'White',
+    oversize: { fabrics: { solid: 'shirt-white-solid.jpg', acid: 'shirt-white-acid.jpg' }, backs: { solid: 'shirt-white-solid-back.jpg', acid: 'shirt-white-acid-back.jpg' } },
+    regular:  { fabrics: { solid: 'shirt-white-solid-regular.jpg', acid: 'shirt-white-acid-regular.jpg' }, backs: { solid: 'shirt-white-solid-regular-back.jpg', acid: 'shirt-white-acid-regular-back.jpg' } } },
+  { id: 'royal', label: 'Royal blue',
+    oversize: { fabrics: { solid: 'shirt-royal-solid.jpg', acid: 'shirt-royal-acid.jpg' }, backs: { solid: 'shirt-royal-solid-back.jpg', acid: 'shirt-royal-acid-back.jpg' } },
+    regular:  { fabrics: { solid: 'shirt-royal-solid-regular.jpg', acid: 'shirt-royal-acid-regular.jpg' }, backs: { solid: 'shirt-royal-solid-regular-back.jpg', acid: 'shirt-royal-acid-regular-back.jpg' } } },
+  { id: 'navy', label: 'Dark blue',
+    oversize: { fabrics: { solid: 'shirt-navy-solid.jpg', acid: 'shirt-navy-acid.jpg' }, backs: { solid: 'shirt-navy-solid-back.jpg', acid: 'shirt-navy-acid-back.jpg' } },
+    regular:  { fabrics: { solid: 'shirt-navy-solid-regular.jpg', acid: 'shirt-navy-acid-regular.jpg' }, backs: { solid: 'shirt-navy-solid-regular-back.jpg', acid: 'shirt-navy-acid-regular-back.jpg' } } },
+  { id: 'black', label: 'Black',
+    oversize: { fabrics: { solid: 'shirt-black-solid.jpg', acid: 'shirt-black-acid-wash.jpg' }, backs: { solid: 'shirt-black-solid-back.jpg', acid: 'shirt-black-acid-wash-back.jpg' } },
+    regular:  { fabrics: { solid: 'shirt-black-solid-regular.jpg', acid: 'shirt-black-acid-regular.jpg' }, backs: { solid: 'shirt-black-solid-regular-back.jpg', acid: 'shirt-black-acid-regular-back.jpg' } } }
+];
+
+// The fabric finishes offered for every colour. Add a finish here and
+// then add the matching filename to each colour above.
+const FABRICS = [
+  { id: 'solid', label: 'Normal, solid dye' },
+  { id: 'acid',  label: 'Acid washed' }
+];
+
+const START_COLOUR = 'black', START_FABRIC = 'acid';
+
+/* ------------------------------------------------------------------
+   EXAMPLE LIBRARY
+   Purely a convenience. These are the images that happen to sit in this
+   folder. Delete them, or replace the list with your own, and the tool
+   still works - everything else comes from your uploads.
+   ------------------------------------------------------------------ */
+const LIBRARY = [
+  { group: 'Example designs', items: [
+    { file: 'artwork-panel.png',    name: 'Panel artwork' },
+    { file: 'artwork-knockout.png', name: 'Knockout artwork' }
+  ]},
+  { group: 'Example badges', items: [
+    { file: 'flag-srilanka.png',             name: 'Flag badge' },
+    { file: 'flag-patch-final.png',          name: 'Patch badge' },
+    { file: 'flag-patch-lion-corrected.png', name: 'Patch badge, alt' },
+    { file: 'flagopt-1-flat.png',            name: 'Badge, flat' },
+    { file: 'flagopt-2-waving.png',          name: 'Badge, waving' },
+    { file: 'flagopt-3-embroidered.png',     name: 'Badge, embroidered' },
+    { file: 'flagopt-4-distressed.png',      name: 'Badge, distressed' },
+    { file: 'flagopt-5-goldoutline.png',     name: 'Badge, gold outline' },
+    { file: 'flagopt-6-shield.png',          name: 'Badge, shield' }
+  ]}
+];
+
+const LAYER_DEFAULTS = {
+  x: 0.50, y: 0.40, w: 0.28, h: null,
+  rot: 0, flip: false, lock: true,
+  opacity: 1, blend: 'normal', visible: true,
+  sizeId: ''
+};
+
+const SHEETS = [['A6',10.5,14.8],['A5',14.8,21],['A4',21,29.7],['A3',29.7,42],['A2',42,59.4]];
+// Stock blanks are 864 x 1152, collar near y=220 and hem near y=1029.
+// Used so a print size can be applied before the collar and hem are clicked.
+const STOCK_COLLAR = 220 / 1152, STOCK_HEM = 1029 / 1152;
+// Print areas in centimetres, width across by height down the shirt.
+// Inch sizes use 2.54 cm. A4 and A3 are the portrait sheet, long side down.
+const IN = 2.54;
+const PRINT_SIZES = [
+  { group: 'Front main print', items: [
+    { id: 'front-chest', name: 'Left chest', w: 10, h: 10 },
+    { id: 'front-a5', name: 'A5', w: 14.8, h: 21 },
+    { id: 'front-a4', name: 'A4', w: 21, h: 29.7 },
+    { id: 'front-a4l', name: 'A4 landscape', w: 29.7, h: 21 },
+    { id: 'front-std', name: 'Standard 12×14 in', w: 12 * IN, h: 14 * IN },
+    { id: 'front-a3', name: 'A3', w: 29.7, h: 42 },
+    { id: 'front-a3l', name: 'A3 landscape', w: 42, h: 29.7 },
+    { id: 'front-lg', name: 'Large 12×16 in', w: 12 * IN, h: 16 * IN }
+  ]},
+  { group: 'Back main print', items: [
+    { id: 'back-a4', name: 'A4', w: 21, h: 29.7 },
+    { id: 'back-a4l', name: 'A4 landscape', w: 29.7, h: 21 },
+    { id: 'back-std', name: 'Standard 12×14 in', w: 12 * IN, h: 14 * IN },
+    { id: 'back-a3', name: 'A3', w: 29.7, h: 42 },
+    { id: 'back-a3l', name: 'A3 landscape', w: 42, h: 29.7 },
+    { id: 'back-lg', name: 'Large 12×16 in', w: 12 * IN, h: 16 * IN },
+    { id: 'back-xl', name: 'Oversized 14×18 in', w: 14 * IN, h: 18 * IN }
+  ]},
+  { group: 'Other sheets', items: [
+    { id: 'a6', name: 'A6', w: 10.5, h: 14.8 },
+    { id: 'a2', name: 'A2', w: 42, h: 59.4 }
+  ]}
+];
+const STORE_KEY = 'tshirt-placer-design-v1';
+
+const stage = $('stage'), shirt = $('shirt');
+const stageBack = $('stageBack'), shirtBack = $('shirtBack');
+const viewFront = $('viewFront'), viewBack = $('viewBack');
+const grips = { rot: $('gRot'), corner: $('gCorner'), right: $('gRight'), bottom: $('gBottom') };
+const layerList = $('layerList'), addFiles = $('addFiles'), libPick = $('libPick'), libAdd = $('libAdd');
+const layerFwd = $('layerFwd'), layerBack = $('layerBack'), layerDup = $('layerDup'), layerDel = $('layerDel');
+const fsSize = $('fsSize'), fsPrint = $('fsPrint'), selName = $('selName');
+const printSize = $('printSize'), printSizeNote = $('printSizeNote');
+const wRange = $('wRange'), wOut = $('wOut'), hRange = $('hRange'), hOut = $('hOut');
+const lockAspect = $('lockAspect'), fitNatural = $('fitNatural');
+const rRange = $('rRange'), rNum = $('rNum'), rM15 = $('rM15'), rP15 = $('rP15'), r0 = $('r0');
+const flipX = $('flipX'), opRange = $('opRange'), opOut = $('opOut'), blendMode = $('blendMode');
+const toLeft = $('toLeft'), toChest = $('toChest'), toRight = $('toRight');
+const oW = $('oW'), oH = $('oH'), oTop = $('oTop'), oBot = $('oBot'), oSheet = $('oSheet');
+const resetLayer = $('resetLayer');
+const shirtColour = $('shirtColour'), shirtFit = $('shirtFit'), shirtFabric = $('shirtFabric'), shirtFile = $('shirtFile'), backFile = $('backFile'), blankNote = $('blankNote');
+const realLen = $('realLen'), setCollar = $('setCollar'), setHem = $('setHem'), calState = $('calState');
+const outline = $('outline'), saveNote = $('saveNote');
+const saveFront = $('saveFront'), saveBack = $('saveBack'), saveBoth = $('saveBoth');
+const layerHint = $('layerHint'), placeHint = $('placeHint');
+const designSave = $('designSave'), designLoad = $('designLoad'), designClear = $('designClear'), designNote = $('designNote');
+const resetAll = $('resetAll');
+
+// ---- state ---------------------------------------------------------
+// layers[0] is the back-most layer, the last entry is the front-most.
+// x, y, w and h are fractions of the shirt image, so they survive a resize.
+const layers = [];
+let selId = null, seq = 0, view = 'front';
+// calibration is stored as fractions of shirt height, so it also survives a resize
+let calib = { collar: null, hem: null };
+// a custom upload replaces the stock photo for that side until the colour or fabric changes
+let customSrc = { front: null, back: null };
+let shownSrc = { front: '', back: '' };
+
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const cur = () => layers.find(l => l.id === selId) || null;
+const idx = () => layers.findIndex(l => l.id === selId);
+
+// ---- shirt colour menus, built from COLOURS -------------------------
+function buildShirtMenus() {
+  shirtColour.innerHTML = '';
+  for (const c of COLOURS) {
+    const o = document.createElement('option');
+    o.value = c.id; o.textContent = c.label;
+    shirtColour.appendChild(o);
+  }
+  shirtFabric.innerHTML = '';
+  for (const f of FABRICS) {
+    const o = document.createElement('option');
+    o.value = f.id; o.textContent = f.label;
+    shirtFabric.appendChild(o);
+  }
+  shirtFit.innerHTML = '';
+  for (const f of FITS) {
+    const o = document.createElement('option');
+    o.value = f.id; o.textContent = f.label;
+    shirtFit.appendChild(o);
+  }
+  if (COLOURS.some(c => c.id === START_COLOUR)) shirtColour.value = START_COLOUR;
+  if (FABRICS.some(f => f.id === START_FABRIC)) shirtFabric.value = START_FABRIC;
+  if (FITS.some(f => f.id === START_FIT)) shirtFit.value = START_FIT;
+  syncFabrics();
+}
+
+function fitSet(c) {
+  if (!c) return null;
+  return (shirtFit.value === 'regular' && c.regular) ? c.regular : c.oversize;
+}
+
+// grey out any fabric this colour has no photo for
+function syncFabrics() {
+  const set = fitSet(COLOURS.find(c => c.id === shirtColour.value));
+  let firstOk = null;
+  for (const o of shirtFabric.options) {
+    const ok = !!(set && set.fabrics[o.value]);
+    o.disabled = !ok;
+    if (ok && firstOk === null) firstOk = o.value;
+  }
+  if (shirtFabric.selectedOptions[0] && shirtFabric.selectedOptions[0].disabled && firstOk) shirtFabric.value = firstOk;
+}
+
+function applyBlank() {
+  syncFabrics();
+  const set = fitSet(COLOURS.find(c => c.id === shirtColour.value));
+  const file = set && set.fabrics[shirtFabric.value];
+  const stockBack = (set && set.backs && set.backs[shirtFabric.value]) || file;
+  const front = customSrc.front || file;
+  const back = customSrc.back || (customSrc.front ? customSrc.front : stockBack);
+  if (!front) { blankNote.textContent = 'No photo for that combination.'; blankNote.className = 'hint warn'; return; }
+  const frontShown = mediaSrc(front), backShown = mediaSrc(back);
+  if (shownSrc.front !== frontShown) { shownSrc.front = frontShown; shirt.src = frontShown; }
+  if (shownSrc.back !== backShown) { shownSrc.back = backShown; shirtBack.src = backShown; }
+  if (customSrc.back) {
+    blankNote.textContent = 'Your own back photo is loaded. Frame it like the front so the centimetres match.';
+  } else if (customSrc.front) {
+    blankNote.textContent = 'The back is using your front photo. Load a separate back photo if you have one.';
+  } else if (stockBack && stockBack !== file) {
+    blankNote.textContent = 'The back is the rear of this shirt. Its neckline is higher, and its prints stay on that side.';
+  } else {
+    blankNote.textContent = 'No separate back photo for this shirt, so the front blank is used.';
+  }
+  blankNote.className = 'hint';
+}
+
+function shirtFor(side) { return side === 'back' ? shirtBack : shirt; }
+function stageFor(side) { return side === 'back' ? stageBack : stage; }
+function activeShirt() { return shirtFor(view); }
+function activeStage() { return stageFor(view); }
+function layersOn(side) { return layers.filter(l => (l.side || 'front') === side); }
+
+// ---- example library menu ------------------------------------------
+function buildLibrary() {
+  libPick.innerHTML = '';
+  let any = false;
+  for (const g of LIBRARY) {
+    if (!g.items || !g.items.length) continue;
+    const og = document.createElement('optgroup');
+    og.label = g.group;
+    for (const it of g.items) {
+      const o = document.createElement('option');
+      o.value = it.file; o.textContent = it.name;
+      og.appendChild(o);
+      any = true;
+    }
+    libPick.appendChild(og);
+  }
+  libPick.disabled = libAdd.disabled = !any;
+  if (!any) libAdd.textContent = 'No examples in this folder';
+}
+
+function cmText(n) {
+  const r = Math.round(n * 10) / 10;
+  return Number.isInteger(r) ? String(r) : r.toFixed(1);
+}
+
+function findSize(id) {
+  for (const g of PRINT_SIZES) {
+    const hit = g.items.find(s => s.id === id);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+function buildPrintSizes() {
+  printSize.innerHTML = '';
+  const custom = document.createElement('option');
+  custom.value = '';
+  custom.textContent = 'Custom, set with the sliders';
+  printSize.appendChild(custom);
+  for (const g of PRINT_SIZES) {
+    const og = document.createElement('optgroup');
+    og.label = g.group;
+    for (const s of g.items) {
+      const o = document.createElement('option');
+      o.value = s.id;
+      o.textContent = s.name + ', ' + cmText(s.w) + ' × ' + cmText(s.h) + ' cm';
+      og.appendChild(o);
+    }
+    printSize.appendChild(og);
+  }
+}
+
+// ---- layers ---------------------------------------------------------
+function addLayer(src, name, opts) {
+  const el = document.createElement('img');
+  el.className = 'layer';
+  el.alt = name;
+  const n = layers.length;
+  const l = Object.assign({ id: 'L' + (++seq), name: name, src: src, el: el }, LAYER_DEFAULTS, {
+    // cascade new layers slightly so a batch upload does not land in one pile
+    x: clamp(0.50 + ((n % 4) - 1.5) * 0.04, 0.05, 0.95),
+    y: clamp(0.40 + ((n % 3) - 1) * 0.04, 0.05, 0.95),
+    side: view
+  }, opts || {});
+  if (!l.side) l.side = view;
+  el.addEventListener('load', () => { if (l.lock) l.h = null; layout(); });
+  el.addEventListener('error', () => {
+    saveNote.textContent = 'Could not load ' + l.src + ', so that layer was dropped.';
+    saveNote.className = 'hint warn';
+    removeLayer(l.id);
+  });
+  el.src = mediaSrc(src);
+  stageFor(l.side).appendChild(el);
+  attachLayerDrag(l);
+  layers.push(l);
+  renderLayers();
+  select(l.id);
+  return l;
+}
+
+function removeLayer(id) {
+  const i = layers.findIndex(l => l.id === id);
+  if (i < 0) return;
+  layers[i].el.remove();
+  layers.splice(i, 1);
+  if (selId === id) {
+    const same = layersOn(view);
+    selId = same.length ? same[same.length - 1].id : null;
+  }
+  renderLayers();
+  layout();
+}
+
+function clearLayers() {
+  while (layers.length) { layers[0].el.remove(); layers.shift(); }
+  selId = null;
+  renderLayers();
+  layout();
+}
+
+// the panel lists front-most first, which is the reverse of the array
+function renderLayers() {
+  layerList.innerHTML = '';
+  const shown = layersOn(view);
+  const nf = layersOn('front').length, nb = layersOn('back').length;
+  viewFront.textContent = nf ? 'Front (' + nf + ')' : 'Front';
+  viewBack.textContent = nb ? 'Back (' + nb + ')' : 'Back';
+  viewFront.classList.toggle('on', view === 'front');
+  viewBack.classList.toggle('on', view === 'back');
+  layerHint.textContent = 'Prints on the ' + view + '. The other side keeps its own prints. Top of this list is the front-most layer.';
+  if (!shown.length) {
+    const d = document.createElement('div');
+    d.className = 'empty';
+    d.textContent = 'No prints on the ' + view + ' yet.';
+    layerList.appendChild(d);
+  }
+  for (let i = shown.length - 1; i >= 0; i--) {
+    const l = shown[i];
+    const row = document.createElement('div');
+    row.className = 'lrow' + (l.id === selId ? ' on' : '');
+    row.dataset.id = l.id;
+
+    const vis = document.createElement('input');
+    vis.type = 'checkbox'; vis.checked = l.visible; vis.title = 'Show this layer';
+    vis.addEventListener('change', () => { l.visible = vis.checked; layout(); });
+
+    const name = document.createElement('input');
+    name.type = 'text'; name.className = 'lname'; name.value = l.name;
+    name.addEventListener('focus', () => select(l.id));
+    name.addEventListener('input', () => { l.name = name.value; if (l.id === selId) selName.textContent = l.name; });
+
+    const pick = document.createElement('button');
+    pick.className = 'lpick'; pick.type = 'button'; pick.textContent = i === shown.length - 1 ? 'top' : (i === 0 ? 'bottom' : '');
+    pick.addEventListener('click', () => select(l.id));
+
+    row.append(vis, name, pick);
+    layerList.appendChild(row);
+  }
+  markSelection();
+}
+
+function markSelection() {
+  for (const row of layerList.children) {
+    if (row.dataset) row.classList.toggle('on', row.dataset.id === selId);
+  }
+  const l = cur();
+  fsSize.classList.toggle('dim', !l);
+  fsPrint.classList.toggle('dim', !l);
+  selName.textContent = l ? l.name : 'nothing selected';
+}
+
+function select(id) {
+  selId = id;
+  markSelection();
+  layout();
+}
+
+function setView(next) {
+  next = next === 'back' ? 'back' : 'front';
+  if (view === next) return;
+  view = next;
+  const l = cur();
+  if (!l || (l.side || 'front') !== view) {
+    const same = layersOn(view);
+    selId = same.length ? same[same.length - 1].id : null;
+  }
+  renderLayers();
+  layout();
+}
+
+function moveLayer(dir) {
+  const l = cur();
+  if (!l) return;
+  const same = layersOn(l.side || 'front');
+  const i = same.indexOf(l), j = i + dir;
+  if (i < 0 || j < 0 || j >= same.length) return;
+  const other = same[j];
+  const ai = layers.indexOf(l), bi = layers.indexOf(other);
+  layers[ai] = other; layers[bi] = l;
+  renderLayers();
+  layout();
+}
+
+function duplicateLayer() {
+  const l = cur();
+  if (!l) return;
+  const copy = addLayer(l.src, l.name + ' copy', {
+    x: clamp(l.x + 0.03, 0.02, 0.98), y: clamp(l.y + 0.03, 0.02, 0.98),
+    w: l.w, h: l.h, rot: l.rot, flip: l.flip, lock: l.lock,
+    opacity: l.opacity, blend: l.blend, visible: l.visible, sizeId: l.sizeId, side: l.side
+  });
+  // addLayer appends to the end; drop the copy straight above its original
+  const from = layers.indexOf(copy), to = layers.indexOf(l) + 1;
+  if (from > -1 && to < from) { layers.splice(from, 1); layers.splice(to, 0, copy); renderLayers(); layout(); }
+}
+
+// ---- geometry -------------------------------------------------------
+// height as a fraction of shirt height, derived from the image's own proportions
+function naturalH(l, sw, sh) {
+  if (!l.el.naturalWidth) return 0.3;
+  return (sw * l.w * (l.el.naturalHeight / l.el.naturalWidth)) / sh;
+}
+
+// Collar and hem as fractions of shirt height. The stock framing is used until both are set.
+function scaleRef() {
+  if (calib.collar !== null && calib.hem !== null) return { collar: calib.collar, hem: calib.hem, assumed: false };
+  return { collar: STOCK_COLLAR, hem: STOCK_HEM, assumed: true };
+}
+
+// centimetres per pixel. Uses the garment length and either the clicked points or the stock framing.
+function cmPerPx(sh) {
+  const ref = scaleRef();
+  const span = Math.abs(ref.hem - ref.collar) * sh;
+  const len = parseFloat(realLen.value);
+  if (!span || !len) return null;
+  return len / span;
+}
+
+// Fit the layer to a named print area. Locked layers keep their shape inside the area.
+function applySizePreset(l, sw, sh) {
+  const p = findSize(l.sizeId);
+  if (!p || !l.el.naturalWidth) return false;
+  const cm = cmPerPx(sh);
+  if (!cm) return false;
+  const boxW = (p.w / cm) / sw;
+  const boxH = (p.h / cm) / sh;
+  if (l.lock) {
+    const ratio = l.el.naturalWidth / l.el.naturalHeight;
+    let pxW = boxW * sw;
+    let pxH = pxW / ratio;
+    if (pxH > boxH * sh) { pxH = boxH * sh; pxW = pxH * ratio; }
+    l.w = clamp(pxW / sw, 0.01, 1);
+    l.h = clamp(pxH / sh, 0.01, 1);
+  } else {
+    l.w = clamp(boxW, 0.01, 1);
+    l.h = clamp(boxH, 0.01, 1);
+  }
+  return true;
+}
+
+function placeSide(side, img, host) {
+  const sw = img.clientWidth, sh = img.clientHeight;
+  if (!sw) return;
+  const mine = layersOn(side);
+  mine.forEach((l, i) => {
+    if (l.el.parentElement !== host) host.appendChild(l.el);
+    l.el.classList.toggle('hidden', !l.visible);
+    if (!l.el.naturalWidth) return;
+    if (!(l.sizeId && applySizePreset(l, sw, sh))) {
+      if (l.h === null || l.lock) l.h = naturalH(l, sw, sh);
+    }
+    const w = sw * l.w, h = sh * l.h;
+    l.el.style.zIndex = String(i + 1);
+    l.el.style.width = w + 'px';
+    l.el.style.height = h + 'px';
+    l.el.style.left = (l.x * sw - w / 2) + 'px';
+    l.el.style.top  = (l.y * sh - h / 2) + 'px';
+    l.el.style.transform = 'rotate(' + l.rot + 'deg)' + (l.flip ? ' scaleX(-1)' : '');
+    l.el.style.opacity = l.opacity.toFixed(3);
+    l.el.style.mixBlendMode = l.blend;
+    l.el.classList.toggle('sel', outline.checked && l.id === selId);
+  });
+}
+
+function layout() {
+  placeSide('front', shirt, stage);
+  placeSide('back', shirtBack, stageBack);
+  stage.classList.toggle('active', view === 'front');
+  stageBack.classList.toggle('active', view === 'back');
+  const img = activeShirt();
+  const sw = img.clientWidth, sh = img.clientHeight;
+  if (sw) { placeGrips(sw, sh); readout(sw, sh); }
+  placeHint.textContent = view === 'front'
+    ? "Left sleeve means the wearer's left, which appears on the right of the front."
+    : "Left sleeve means the wearer's left, which appears on the left of the back.";
+}
+
+function placeGrips(sw, sh) {
+  const l = cur();
+  const host = activeStage();
+  for (const g of Object.values(grips)) if (g.parentElement !== host) host.appendChild(g);
+  const show = !!l && (l.side || 'front') === view && !picking && outline.checked && l.visible && !!l.el.naturalWidth;
+  for (const g of Object.values(grips)) g.classList.toggle('hidden', !show);
+  if (!show) return;
+  const cx = l.x * sw, cy = l.y * sh;
+  const w = sw * l.w, h = sh * l.h;
+  const rad = l.rot * Math.PI / 180, cos = Math.cos(rad), sin = Math.sin(rad);
+  const put = (g, ox, oy) => {
+    g.style.left = (cx + ox * cos - oy * sin) + 'px';
+    g.style.top  = (cy + ox * sin + oy * cos) + 'px';
+  };
+  put(grips.rot,    0,     -(h / 2 + 26));
+  put(grips.corner, w / 2,  h / 2);
+  put(grips.right,  w / 2,  0);
+  put(grips.bottom, 0,      h / 2);
+}
+
+function sizeNote(l, sw, sh) {
+  const p = findSize(l.sizeId);
+  printSize.value = p ? p.id : '';
+  if (!p) {
+    printSizeNote.textContent = 'Choose a front or back print area, or set the size with the sliders.';
+    printSizeNote.className = 'hint';
+    return;
+  }
+  const cm = cmPerPx(sh);
+  if (cm === null) {
+    printSizeNote.textContent = 'Enter a garment length so this size can be applied.';
+    printSizeNote.className = 'hint warn';
+    return;
+  }
+  const assumed = scaleRef().assumed ? ' Using the standard blank and the garment length, until you set the collar and hem.' : '';
+  const box = (p.w / cm) > sw + 0.5 || (p.h / cm) > sh + 0.5;
+  if (box) {
+    printSizeNote.textContent = p.name + ' is larger than this photo, so the layer stays inside the image.' + assumed;
+    printSizeNote.className = 'hint warn';
+    return;
+  }
+  const fit = l.lock
+    ? ' The artwork keeps its shape and sits inside that area.'
+    : ' The artwork is stretched to that exact width and height.';
+  printSizeNote.textContent = 'Print area ' + cmText(p.w) + ' × ' + cmText(p.h) + ' cm.' + fit + assumed;
+  printSizeNote.className = 'hint';
+}
+
+function readout(sw, sh) {
+  const l = cur();
+  if (!l) {
+    for (const o of [oW, oH, oTop, oBot, oSheet]) o.textContent = '\u2014';
+    wOut.textContent = hOut.textContent = '\u2014';
+    printSize.value = '';
+    printSizeNote.textContent = 'Select a layer, then pick a print size.';
+    printSizeNote.className = 'hint';
+    return;
+  }
+  sizeNote(l, sw, sh);
+  const w = sw * l.w, h = sh * l.h;
+  const top = l.y * sh - h / 2, bot = l.y * sh + h / 2;
+  wRange.value = (l.w * 100).toFixed(2); wOut.textContent = (l.w * 100).toFixed(1);
+  hRange.value = (l.h * 100).toFixed(2); hOut.textContent = (l.h * 100).toFixed(1);
+  rRange.value = l.rot; rNum.value = l.rot;
+  lockAspect.checked = l.lock; flipX.checked = l.flip;
+  opRange.value = Math.round(l.opacity * 100); opOut.textContent = Math.round(l.opacity * 100);
+  blendMode.value = l.blend;
+
+  const ref = scaleRef();
+  const cm = cmPerPx(sh);
+  if (!cm) {
+    oW.textContent = Math.round(w) + ' px';
+    oH.textContent = Math.round(h) + ' px';
+    oTop.textContent = Math.round(top) + ' px';
+    oBot.textContent = Math.round(sh - bot) + ' px';
+    oSheet.textContent = 'enter a garment length';
+    return;
+  }
+  const collarY = ref.collar * sh, hemY = ref.hem * sh;
+  const wCm = w * cm, hCm = h * cm;
+  oW.textContent = wCm.toFixed(1) + ' cm';
+  oH.textContent = hCm.toFixed(1) + ' cm';
+  oTop.textContent = ((top - collarY) * cm).toFixed(1) + ' cm';
+  oBot.textContent = ((hemY - bot) * cm).toFixed(1) + ' cm';
+  if (ref.assumed) { oSheet.textContent = 'standard blank'; return; }
+  const fit = SHEETS.find(s => wCm <= s[1] + 0.5 && hCm <= s[2] + 0.5);
+  oSheet.textContent = fit ? fit[0] + ' fits' : 'larger than A2';
+}
+
+// ---- dragging a layer ------------------------------------------------
+function attachLayerDrag(l) {
+  let on = false, gx = 0, gy = 0;
+  l.el.addEventListener('pointerdown', e => {
+    if ((l.side || 'front') !== view) setView(l.side || 'front');
+    select(l.id);
+    on = true; l.el.classList.add('drag'); l.el.setPointerCapture(e.pointerId);
+    const r = l.el.getBoundingClientRect();
+    gx = e.clientX - (r.left + r.width / 2);
+    gy = e.clientY - (r.top + r.height / 2);
+  });
+  l.el.addEventListener('pointermove', e => {
+    if (!on) return;
+    const s = shirtFor(l.side || 'front').getBoundingClientRect();
+    l.x = (e.clientX - gx - s.left) / s.width;
+    l.y = (e.clientY - gy - s.top) / s.height;
+    layout();
+  });
+  l.el.addEventListener('pointerup', () => { on = false; l.el.classList.remove('drag'); });
+  l.el.addEventListener('wheel', e => {
+    e.preventDefault(); e.stopPropagation();
+    if ((l.side || 'front') !== view) setView(l.side || 'front');
+    select(l.id);
+    if (e.shiftKey) setRot(l.rot + (e.deltaY < 0 ? 2 : -2));
+    else { const f = e.deltaY < 0 ? 1.05 : 0.952; setW(l.w * f); if (!l.lock) setH(l.h * f); }
+  }, { passive: false });
+}
+
+function setW(v) {
+  const l = cur();
+  if (!l) return;
+  l.sizeId = '';
+  const img = shirtFor(l.side || 'front');
+  const sw = img.clientWidth, sh = img.clientHeight;
+  l.w = clamp(v, 0.01, 1);
+  if (l.lock) l.h = naturalH(l, sw, sh);
+  layout();
+}
+function setH(v) { const l = cur(); if (!l) return; l.sizeId = ''; l.h = clamp(v, 0.01, 1); layout(); }
+function setRot(d) {
+  const l = cur();
+  if (!l) return;
+  while (d > 180) d -= 360;
+  while (d < -180) d += 360;
+  l.rot = Math.round(d);
+  layout();
+}
+
+// ---- grips: convert the pointer into the layer's own unrotated frame ---
+function gripDrag(g, mode) {
+  let on = false;
+  g.addEventListener('pointerdown', e => { on = true; g.setPointerCapture(e.pointerId); e.stopPropagation(); e.preventDefault(); });
+  g.addEventListener('pointermove', e => {
+    if (!on) return;
+    const l = cur();
+    if (!l) return;
+    const s = shirtFor(l.side || view).getBoundingClientRect();
+    const cx = s.left + l.x * s.width, cy = s.top + l.y * s.height;
+    const dx = e.clientX - cx, dy = e.clientY - cy;
+    if (mode === 'rot') {
+      let deg = Math.atan2(dy, dx) * 180 / Math.PI + 90;
+      if (e.shiftKey) deg = Math.round(deg / 15) * 15;
+      setRot(deg);
+      return;
+    }
+    const rad = -l.rot * Math.PI / 180;
+    const lx = dx * Math.cos(rad) - dy * Math.sin(rad);
+    const ly = dx * Math.sin(rad) + dy * Math.cos(rad);
+    if (mode === 'right')  setW(Math.abs(lx) * 2 / s.width);
+    if (mode === 'bottom') setH(Math.abs(ly) * 2 / s.height);
+    if (mode === 'corner') {
+      if (l.lock) setW(Math.abs(lx) * 2 / s.width);
+      else { l.sizeId = ''; l.w = clamp(Math.abs(lx) * 2 / s.width, 0.01, 1); setH(Math.abs(ly) * 2 / s.height); }
+    }
+  });
+  g.addEventListener('pointerup', () => { on = false; });
+}
+gripDrag(grips.rot, 'rot');
+gripDrag(grips.corner, 'corner');
+gripDrag(grips.right, 'right');
+gripDrag(grips.bottom, 'bottom');
+
+// ---- panel controls ---------------------------------------------------
+printSize.addEventListener('change', () => {
+  const l = cur();
+  if (!l) return;
+  l.sizeId = printSize.value;
+  layout();
+});
+wRange.addEventListener('input', () => setW(wRange.value / 100));
+hRange.addEventListener('input', () => {
+  const l = cur(); if (!l) return;
+  l.lock = false; lockAspect.checked = false; setH(hRange.value / 100);
+});
+rRange.addEventListener('input', () => setRot(+rRange.value));
+rNum.addEventListener('input', () => { if (rNum.value !== '') setRot(+rNum.value); });
+rM15.onclick = () => { const l = cur(); if (l) setRot(l.rot - 15); };
+rP15.onclick = () => { const l = cur(); if (l) setRot(l.rot + 15); };
+r0.onclick   = () => setRot(0);
+lockAspect.addEventListener('change', () => { const l = cur(); if (l) { l.lock = lockAspect.checked; layout(); } });
+flipX.addEventListener('change', () => { const l = cur(); if (l) { l.flip = flipX.checked; layout(); } });
+fitNatural.onclick = () => { const l = cur(); if (l) { l.lock = true; lockAspect.checked = true; layout(); } };
+opRange.addEventListener('input', () => {
+  const l = cur(); if (!l) return;
+  l.opacity = opRange.value / 100; opOut.textContent = opRange.value; layout();
+});
+blendMode.addEventListener('change', () => { const l = cur(); if (l) { l.blend = blendMode.value; layout(); } });
+toLeft.onclick = () => {
+  const l = cur(); if (!l) return;
+  l.x = (l.side || 'front') === 'back' ? 0.20 : 0.80;
+  l.y = 0.30;
+  layout();
+};
+toRight.onclick = () => {
+  const l = cur(); if (!l) return;
+  l.x = (l.side || 'front') === 'back' ? 0.80 : 0.20;
+  l.y = 0.30;
+  layout();
+};
+toChest.onclick = () => {
+  const l = cur(); if (!l) return;
+  l.x = 0.50;
+  l.y = (l.side || 'front') === 'back' ? 0.38 : 0.40;
+  layout();
+};
+resetLayer.onclick = () => {
+  const l = cur(); if (!l) return;
+  const side = l.side;
+  Object.assign(l, LAYER_DEFAULTS, { h: null, side: side });
+  layout();
+};
+
+layerFwd.onclick = () => moveLayer(+1);
+layerBack.onclick = () => moveLayer(-1);
+layerDup.onclick = duplicateLayer;
+layerDel.onclick = () => { if (selId) removeLayer(selId); };
+
+// ---- adding layers -----------------------------------------------------
+// FileReader gives a data URL, so the tool works straight from the disk
+// with no server, and the result can still be drawn onto a canvas.
+function readAsLayer(file) {
+  const r = new FileReader();
+  r.onload = () => addLayer(r.result, file.name.replace(/\.[^.]+$/, ''));
+  r.readAsDataURL(file);
+}
+addFiles.addEventListener('change', e => {
+  for (const f of e.target.files) readAsLayer(f);
+  addFiles.value = '';
+});
+libAdd.onclick = () => {
+  const o = libPick.selectedOptions[0];
+  if (o) addLayer(o.value, o.textContent);
+};
+
+// ---- keyboard ----------------------------------------------------------
+window.addEventListener('keydown', e => {
+  if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
+  if (e.key === 'Tab' && layersOn(view).length) {
+    const shown = layersOn(view);
+    const i = shown.findIndex(l => l.id === selId);
+    select(shown[(i + 1 + shown.length) % shown.length].id);
+    e.preventDefault();
+    return;
+  }
+  const l = cur();
+  if (!l) return;
+  const step = e.shiftKey ? 0.02 : 0.003;
+  if (e.key === 'ArrowUp')    { l.y -= step; layout(); e.preventDefault(); }
+  if (e.key === 'ArrowDown')  { l.y += step; layout(); e.preventDefault(); }
+  if (e.key === 'ArrowLeft')  { l.x -= step; layout(); e.preventDefault(); }
+  if (e.key === 'ArrowRight') { l.x += step; layout(); e.preventDefault(); }
+  if (e.key === '[') { setRot(l.rot - (e.shiftKey ? 15 : 1)); e.preventDefault(); }
+  if (e.key === ']') { setRot(l.rot + (e.shiftKey ? 15 : 1)); e.preventDefault(); }
+});
+
+// ---- shirt -------------------------------------------------------------
+function useStock() {
+  customSrc = { front: null, back: null };
+  applyBlank();
+}
+shirtColour.addEventListener('change', useStock);
+shirtFit.addEventListener('change', useStock);
+shirtFabric.addEventListener('change', useStock);
+function readShirt(file, key) {
+  const r = new FileReader();
+  r.onload = () => {
+    customSrc[key] = r.result;
+    calib = { collar: null, hem: null };
+    calState.textContent = 'New shirt loaded. Calibrate again.';
+    applyBlank();
+  };
+  r.readAsDataURL(file);
+}
+shirtFile.addEventListener('change', e => { const f = e.target.files[0]; if (f) readShirt(f, 'front'); });
+backFile.addEventListener('change', e => { const f = e.target.files[0]; if (f) readShirt(f, 'back'); });
+outline.addEventListener('change', layout);
+realLen.addEventListener('input', layout);
+
+// ---- calibration --------------------------------------------------------
+let picking = null;
+function finishPick() {
+  picking = null;
+  stage.classList.remove('picking');
+  stageBack.classList.remove('picking');
+  calState.textContent = (calib.collar !== null ? 'collar set. ' : 'collar missing. ')
+                       + (calib.hem !== null ? 'hem set.' : 'hem missing.');
+  layout();
+}
+function startPick(which, msg) {
+  picking = which;
+  stage.classList.add('picking');
+  stageBack.classList.add('picking');
+  calState.textContent = msg;
+  layout();
+}
+function bindCal(stageEl, imgEl) {
+  stageEl.addEventListener('click', e => {
+    if (!picking) return;
+    const s = imgEl.getBoundingClientRect();
+    const f = (e.clientY - s.top) / s.height;
+    if (picking === 'collar') calib.collar = f; else calib.hem = f;
+    finishPick();
+  });
+}
+setCollar.onclick = () => startPick('collar', 'Click the collar seam on either photo.');
+setHem.onclick    = () => startPick('hem', 'Click the bottom hem on either photo.');
+bindCal(stage, shirt);
+bindCal(stageBack, shirtBack);
+
+// ---- export -------------------------------------------------------------
+function paintShirt(g, img, side, ox, oy, dw, dh) {
+  g.drawImage(img, ox, oy, dw, dh);
+  for (const l of layersOn(side)) {
+    if (!l.visible || !l.el.naturalWidth) continue;
+    const w = dw * l.w;
+    const h = l.h == null ? w * (l.el.naturalHeight / l.el.naturalWidth) : dh * l.h;
+    g.save();
+    g.globalAlpha = l.opacity;
+    g.globalCompositeOperation = l.blend === 'normal' ? 'source-over' : l.blend;
+    g.translate(ox + l.x * dw, oy + l.y * dh);
+    g.rotate(l.rot * Math.PI / 180);
+    if (l.flip) g.scale(-1, 1);
+    g.drawImage(l.el, -w / 2, -h / 2, w, h);
+    g.restore();
+  }
+}
+
+function readyImg(img) {
+  if (img.complete && img.naturalWidth) return Promise.resolve(img);
+  return new Promise((resolve, reject) => {
+    img.addEventListener('load', () => resolve(img), { once: true });
+    img.addEventListener('error', () => reject(new Error('photo')), { once: true });
+  });
+}
+
+async function composeMockup(which) {
+  const front = await readyImg(shirt);
+  const back = await readyImg(shirtBack);
+  if (which !== 'both') {
+    const img = which === 'back' ? back : front;
+    const side = which === 'back' ? 'back' : 'front';
+    const c = document.createElement('canvas');
+    c.width = img.naturalWidth;
+    c.height = img.naturalHeight;
+    paintShirt(c.getContext('2d'), img, side, 0, 0, c.width, c.height);
+    return c;
+  }
+  const cellW = Math.max(front.naturalWidth, back.naturalWidth);
+  const cellH = Math.max(front.naturalHeight, back.naturalHeight);
+  const gap = Math.round(cellW * 0.04);
+  const labelH = Math.round(cellH * 0.055);
+  const pad = Math.round(cellW * 0.03);
+  const c = document.createElement('canvas');
+  c.width = pad + cellW + gap + cellW + pad;
+  c.height = pad + labelH + cellH + pad;
+  const g = c.getContext('2d');
+  g.fillStyle = '#e6e6e6';
+  g.fillRect(0, 0, c.width, c.height);
+  g.fillStyle = '#1c1c1c';
+  g.font = '600 ' + Math.round(labelH * 0.48) + 'px "Segoe UI", sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText('Front', pad + cellW / 2, pad + labelH / 2);
+  g.fillText('Back', pad + cellW + gap + cellW / 2, pad + labelH / 2);
+  const fit = (img, side, ox) => {
+    const s = Math.min(cellW / img.naturalWidth, cellH / img.naturalHeight);
+    const dw = img.naturalWidth * s, dh = img.naturalHeight * s;
+    paintShirt(g, img, side, ox + (cellW - dw) / 2, pad + labelH + (cellH - dh) / 2, dw, dh);
+  };
+  fit(front, 'front', pad);
+  fit(back, 'back', pad + cellW + gap);
+  return c;
+}
+
+function downloadMockup(which) {
+  composeMockup(which).then(c => {
+    let url;
+    try {
+      url = c.toDataURL('image/png');
+    } catch (err) {
+      saveNote.textContent = 'The browser blocked the download because one image is still being read straight from disk. Re-add that image with the upload button.';
+      saveNote.className = 'hint warn';
+      return;
+    }
+    const label = which === 'both' ? 'front and back' : which;
+    saveNote.textContent = 'Saved ' + label + ' at ' + c.width + ' x ' + c.height + ' pixels.';
+    saveNote.className = 'hint';
+    const a = document.createElement('a');
+    a.download = which === 'both' ? 'tshirt-front-and-back.png' : 'tshirt-' + which + '.png';
+    a.href = url;
+    a.click();
+  }).catch(() => {
+    saveNote.textContent = 'The shirt photo has not finished loading.';
+    saveNote.className = 'hint warn';
+  });
+}
+saveFront.onclick = () => downloadMockup('front');
+saveBack.onclick = () => downloadMockup('back');
+saveBoth.onclick = () => downloadMockup('both');
+
+// ---- save and restore the design ------------------------------------------
+// Uploaded images live in IndexedDB. localStorage only holds a few megabytes,
+// so several large uploads used to fail there. Older saves are still read from it.
+function openDesignDb() {
+  return new Promise((resolve, reject) => {
+    if (!window.indexedDB) { reject(new Error('no indexedDB')); return; }
+    const req = indexedDB.open('tshirt-placer', 1);
+    req.onupgradeneeded = () => {
+      if (!req.result.objectStoreNames.contains('design')) req.result.createObjectStore('design');
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+function designPut(data) {
+  return openDesignDb().then(db => new Promise((resolve, reject) => {
+    const tx = db.transaction('design', 'readwrite');
+    tx.objectStore('design').put(data, STORE_KEY);
+    tx.oncomplete = () => { db.close(); resolve(); };
+    tx.onerror = () => { db.close(); reject(tx.error); };
+  }));
+}
+function designGet() {
+  return openDesignDb().then(db => new Promise((resolve, reject) => {
+    const req = db.transaction('design', 'readonly').objectStore('design').get(STORE_KEY);
+    req.onsuccess = () => { db.close(); resolve(req.result || null); };
+    req.onerror = () => { db.close(); reject(req.error); };
+  })).catch(() => null);
+}
+function designDrop() {
+  return openDesignDb().then(db => new Promise((resolve, reject) => {
+    const tx = db.transaction('design', 'readwrite');
+    tx.objectStore('design').delete(STORE_KEY);
+    tx.oncomplete = () => { db.close(); resolve(); };
+    tx.onerror = () => { db.close(); reject(tx.error); };
+  })).catch(() => {});
+}
+function legacyDesign() {
+  try { return JSON.parse(localStorage.getItem(STORE_KEY) || 'null'); } catch (err) { return null; }
+}
+function designSnapshot() {
+  return {
+    v: 2, view: view, colour: shirtColour.value, fabric: shirtFabric.value, fit: shirtFit.value,
+    realLen: realLen.value, calib: calib,
+    layers: layers.map(l => ({
+      name: l.name, src: l.src, x: l.x, y: l.y, w: l.w, h: l.h,
+      rot: l.rot, flip: l.flip, lock: l.lock, opacity: l.opacity,
+      blend: l.blend, visible: l.visible, sizeId: l.sizeId || '', side: l.side || 'front'
+    }))
+  };
+}
+function applyDesign(data) {
+  if (!data || !data.layers) { designNote.textContent = 'Nothing saved yet.'; designNote.className = 'hint warn'; return; }
+  clearLayers();
+  if (data.colour) shirtColour.value = data.colour;
+  if (data.fabric) shirtFabric.value = data.fabric;
+  if (data.fit) shirtFit.value = data.fit;
+  applyBlank();
+  if (data.realLen) realLen.value = data.realLen;
+  if (data.calib) calib = data.calib;
+  calState.textContent = (calib.collar !== null && calib.hem !== null) ? 'Calibration restored.' : 'Not calibrated.';
+  view = data.view === 'back' ? 'back' : 'front';
+  for (const s of data.layers) addLayer(s.src, s.name, Object.assign({}, s, { side: s.side || 'front' }));
+  const same = layersOn(view);
+  selId = same.length ? same[same.length - 1].id : null;
+  renderLayers();
+  layout();
+  designNote.textContent = 'Restored ' + data.layers.length + ' layer(s).';
+  designNote.className = 'hint';
+}
+
+designSave.onclick = () => {
+  const data = designSnapshot();
+  designPut(data).then(() => {
+    try { localStorage.removeItem(STORE_KEY); } catch (err) {}
+    designNote.textContent = 'Saved ' + layers.length + ' layer(s) in this browser.';
+    designNote.className = 'hint';
+  }).catch(() => {
+    designNote.textContent = 'Could not save. This browser blocked storage for the page.';
+    designNote.className = 'hint warn';
+  });
+};
+
+designLoad.onclick = () => {
+  designGet().then(data => applyDesign(data || legacyDesign()));
+};
+
+designClear.onclick = () => {
+  try { localStorage.removeItem(STORE_KEY); } catch (err) {}
+  designDrop().then(() => {
+    designNote.textContent = 'Saved design forgotten.';
+    designNote.className = 'hint';
+  });
+};
+
+resetAll.onclick = () => {
+  if (layers.length && !confirm('Remove every layer from the shirt?')) return;
+  clearLayers();
+  calib = { collar: null, hem: null };
+  calState.textContent = 'Not calibrated.';
+  saveNote.textContent = '';
+  saveNote.className = 'hint';
+};
+
+// ---- boot -----------------------------------------------------------------
+shirt.addEventListener('load', layout);
+shirtBack.addEventListener('load', layout);
+shirt.addEventListener('pointerdown', () => { if (!picking) setView('front'); });
+shirtBack.addEventListener('pointerdown', () => { if (!picking) setView('back'); });
+viewFront.onclick = () => setView('front');
+viewBack.onclick = () => setView('back');
+window.addEventListener('resize', layout);
+buildShirtMenus();
+buildLibrary();
+buildPrintSizes();
+applyBlank();
+renderLayers();
+layout();
+</script>
+</body>
+</html>
